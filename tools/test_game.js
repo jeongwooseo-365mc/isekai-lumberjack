@@ -50,7 +50,7 @@ setTimeout(async()=>{
     const game=window.__GAME_DEBUG__;
     assert(game,"debug API should exist");
     let state=game.state();
-    assert.equal(game.constants.APP_VERSION,"1.3.3","cave door, food, and transcendence release app version");
+    assert.equal(game.constants.APP_VERSION,"1.3.4","cave door, food, and transcendence release app version");
     assert.equal(game.constants.SAVE_VERSION,"1.1.0","v1.1 saves remain compatible with the hotfix");
     assert.equal(state.version,"1.1.0");
     assert.equal(state.lv,1,"release build starts at level 1");
@@ -91,14 +91,18 @@ setTimeout(async()=>{
 
     state=game.freshState();game.replaceState(state);const rod=state.gear.find(g=>g.type==="rod");rod.tier=4;rod.enh=4;
     assert(Math.abs(game.enhancementMultiplier(rod)-1.8)<.0001,"rod uses weapon enhancement multiplier");
-    assert(Math.abs(game.rodMeanSeconds(rod)-8.3333333333)<.001,"rod +4 reduces mean fishing time");
+    assert(Math.abs(game.rodMeanSeconds(rod)-8.7777777778)<.001,"rod +4 reduces mean fishing time");
     rod.enh=10;assert(Math.abs(game.enhancementMultiplier(rod)-9.3)<.0001,"+10 divine gear keeps the previous multiplier");
     rod.enh=11;assert(Math.abs(game.enhancementMultiplier(rod)-19.3)<.0001,"+11 divine gear adds 1000% of its base stat");
-    assert.equal(game.rodMeanSeconds(rod),1,"the +11 rod respects the minimum displayed second");
+    assert.equal(game.rodMeanSeconds(rod).toFixed(3),"1.725","the +11 mean uses a single asymptotic duration formula");
+    rod.enh=12;assert.equal(game.rodMeanSeconds(rod).toFixed(3),"1.478");
+    state.place="pond";const castAt=1000;assert(game.startFishing(true,castAt));const cast=state.fishState;
+    assert(Math.abs(cast.duration-(1+(cast.baseDuration-1)/29.3))<1e-9,"live cast uses the same formula as the mean");
+    assert.equal(cast.endAt,castAt+cast.duration*1000);
     for(const type of ["axe","pickaxe","sword","armor"]){const gear=state.gear.find(g=>g.type===type);gear.tier=4;gear.enh=11;assert.equal(game.gearPower(gear),type==="armor"?173700:96500,`${type} uses the new +11 stat`);}
 
     state=game.freshState();game.replaceState(state);state.lv=99;state.worldGateUnlocked=false;
-    rod.enh=50;assert(Math.abs(game.enhancementMultiplier(rod)-409.3)<.001,"every extra transcendence adds the same base-stat bonus");assert.equal(game.rodMeanSeconds(rod),1,"fishing keeps its one-second floor");
+    rod.enh=50;assert(Math.abs(game.enhancementMultiplier(rod)-409.3)<.001,"every extra transcendence adds the same base-stat bonus");assert.equal(game.rodMeanSeconds(rod).toFixed(3),"1.034","high enhancement approaches one second");assert(game.rodMeanSeconds(rod)>1);
     assert.equal(game.maxEnhancement({tier:3}),10,"regular equipment keeps the +10 cap");
     state.gear=Object.keys(state.equipped).map((type,i)=>({id:`divine_${i}`,type,tier:4,enh:0}));
     assert.equal(game.hasAllDivineGear(),true);game.refreshWorldGateUnlock();assert.equal(state.worldGateUnlocked,true);

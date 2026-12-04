@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const APP_VERSION = "1.3.3";
+  const APP_VERSION = "1.3.4";
   // Keep the ending review conditions until the user requests their rollback.
   const ENDING_REVIEW_RELEASE = false;
   const ANCIENT_XP = 30000000;
@@ -10,7 +10,7 @@
     ancient_golem:{name:"고대 철골렘",weapon:"pickaxe",kind:"ore",sprite:"ancient_golem",bg:"ancient_golem_cave"},
     ancient_beast:{name:"고대 괴수",weapon:"sword",kind:"gold",sprite:"ancient_beast",bg:"ancient_beast_cave"},
   };
-  const BLESSING_DESCRIPTION = "보유시 자동 사용되어 장비 파괴를 1회 방지합니다. (초월강화제외)";
+  const blessingDescription = () => `보유시 자동 사용되어 장비 파괴를 1회 방지합니다.${transcendenceUnlocked()?" (초월강화제외)":""}`;
   const STACK_ITEMS = {
     blessing:{name:"칠흑의 가호",icon:"dark_blessing",description:"강화 시 파괴 방지"},
     token_wood:{name:"고대의 증표(목)",icon:"ancient_token_wood",description:"오래된 문을 여는 데 필요한 증표"},
@@ -188,6 +188,8 @@
     return Math.max(M.endingSeen?1:0,Number.isSafeInteger(M.endingCount)?M.endingCount:0);
   }
 
+  function transcendenceUnlocked() { return endingCount()>0; }
+
   function freshState() {
     const gear = Object.keys(GEAR_LABEL).map((type, i) => ({ id:`starter_${type}_${i}`, type, tier:0, enh:0 }));
     if(endingCount()>0) gear.push({id:"easter_egg",type:"easteregg",tier:0,enh:0,special:true});
@@ -265,7 +267,7 @@
   }
 
   function createSecretExchange(windowId=secretWindowId(),level=S.lv) {
-    const pool=SECRET_EXCHANGE_TEMPLATES.filter(template=>level>=template.minLevel).slice();
+    const pool=SECRET_EXCHANGE_TEMPLATES.filter(template=>level>=template.minLevel&&(template.reward.key!=="transcendence"||transcendenceUnlocked()));
     const bonus=SECRET_EXCHANGE_BONUS_IDS[level>=90?90:level>=60?60:30];
     const chosen=[];
     while(chosen.length<SECRET_EXCHANGE_OFFER_COUNT&&pool.length){
@@ -314,7 +316,7 @@
   function activeSecretOffers(now=Date.now()) {
     if(!S||S.lv<30)return [];
     ensureSecretExchange(now);
-    return S.secretExchange.offers.filter(offer=>!offer.claimed);
+    return S.secretExchange.offers.filter(offer=>!offer.claimed&&(offer.reward.key!=="transcendence"||transcendenceUnlocked()));
   }
 
   function secretExchangeVisible(now=Date.now()) {
@@ -347,11 +349,15 @@
     if (!g) return 0;
     return Math.round(gearBase(g)*enhancementMultiplier(g));
   }
-  function rodMeanSeconds(g=equipped("rod")) { return Math.max(1,15/enhancementMultiplier(g)); }
+  function fishingDuration(baseSeconds,rod=equipped("rod")) {
+    const multiplier=enhancementMultiplier(rod);
+    return rod?.tier===4?1+(baseSeconds-1)/multiplier:Math.max(1,baseSeconds/multiplier);
+  }
+  function rodMeanSeconds(g=equipped("rod")) { return fishingDuration(15,g); }
   function gearEffectText(g) {
     if(STACK_ITEMS[g.type]) return STACK_ITEMS[g.type].description;
     if(g.special) return "엔딩을 목격한 자에게 남는 수상한 징표";
-    if(g.type==="rod") return `희귀 어종 확률 상승 · 평균 ${rodMeanSeconds(g).toFixed(1)}초`;
+    if(g.type==="rod"){const seconds=rodMeanSeconds(g);return `희귀 어종 확률 상승 · 평균 ${seconds.toFixed(g.tier===4&&seconds<2?3:1)}초`;}
     if(g.type==="armor") return `최대 체력 +${gearPower(g).toLocaleString()}`;
     return `공격력 +${gearPower(g).toLocaleString()}`;
   }
@@ -378,7 +384,7 @@
     const item=S.gear.find(g=>g.type===type);if(!item||stackCount(type)<amount)return false;
     item.count-=amount;if(item.count===0){S.gear=S.gear.filter(g=>g!==item);markGearSeen(item.id);}return true;
   }
-  function specialDescription(g) { return g.type==="blessing"?BLESSING_DESCRIPTION:STACK_ITEMS[g.type]?.description||"엔딩 완료 영구 징표"; }
+  function specialDescription(g) { return g.type==="blessing"?blessingDescription():STACK_ITEMS[g.type]?.description||"엔딩 완료 영구 징표"; }
   function consumeBlessing() {
     const item=S.gear.find(g=>g.type==="blessing");
     if(!item||blessingCount()<=0)return false;
@@ -591,7 +597,7 @@
   }
 
   function ancientDropKind(roll,hasEgg=endingCount()>0) {
-    return !hasEgg||roll<.20?"token":roll<.80?"tome":roll<.90?"blessing":"transcendence";
+    return !hasEgg||roll<.10?"token":roll<.70?"tome":roll<.90?"blessing":"transcendence";
   }
   function defeatAncient(at=Date.now(),visual=true) {
     const boss=ANCIENT[S.place],drop=ancientDropKind(rand());
@@ -665,7 +671,7 @@
       return false;
     }
     const baseDuration=randNorm(5,25);
-    const duration=Math.max(1,baseDuration/enhancementMultiplier(equipped("rod")));
+    const duration=fishingDuration(baseDuration);
     S.fishState={startAt,endAt:startAt+duration*1000,duration,baseDuration};
     if(!simulated) {
       fishingCastUntil=Date.now()+520; dom.character.src="assets/sprites/fishing/cast.png"; playSfx("fish_cast");
@@ -968,7 +974,7 @@
   }
 
   function secretItemMeta(key) {
-    if(key==="dark_blessing")return {key,kind:"blessing",name:"칠흑의 가호",icon:"assets/items/dark_blessing.png",value:"강화 시 파괴 방지",description:BLESSING_DESCRIPTION};
+    if(key==="dark_blessing")return {key,kind:"blessing",name:"칠흑의 가호",icon:"assets/items/dark_blessing.png",value:"강화 시 파괴 방지",description:blessingDescription()};
     if(key==="transcendence")return {key,kind:"special",name:"초월석",icon:"assets/items/transcendence_stone.png",value:"신의 장비 초월 강화",description:STACK_ITEMS.transcendence.description};
     const tome=String(key).match(/^tome_(wood|ore|gold)$/);
     if(tome)return {key,kind:"tome",name:TOME_LABEL[tome[1]],icon:tomeIcon(tome[1]),value:"재화",description:"신의 장비 제작과 비밀교환소에서 사용하는 비의서입니다."};
@@ -1236,7 +1242,7 @@
     if(g.tier<=1)return{0:step}; if(g.tier===2)return{0:step,1:step}; if(g.tier===3)return{1:step,2:step}; return{2:step*2};
   }
   function enhChance(g){return isTranscendenceAttempt(g)?30:95-g.enh*5;}
-  function maxEnhancement(g){return g.tier===4?Infinity:10;}
+  function maxEnhancement(g){return g.tier===4&&transcendenceUnlocked()?Infinity:10;}
   function enhancementHave(key){return key==="transcendence"?stackCount(key):S.stones[key];}
 
   function renderEnhance() {
@@ -1244,10 +1250,10 @@
     setOverlayHeader("강화");
     if(!g){dom.overlayContent.innerHTML="<p>강화할 장비가 없습니다.</p>";return;}
     const req=g.enh<maxEnhancement(g)?enhRequirements(g):{},ok=Object.entries(req).every(([k,v])=>enhancementHave(k)>=v);
-    const transcending=isTranscendenceAttempt(g);
+    const transcending=transcendenceUnlocked()&&isTranscendenceAttempt(g);
     const failureHint=g.tier===0?"실패해도 보존":transcending?(blessingCount()>0?"실패 시 장비 파괴(칠흑의 가호 사용불가)":"실패 시 장비 파괴"):blessingCount()>0?`실패 시 칠흑의 가호 자동 사용 · 보유 ${blessingCount().toLocaleString()}개`:"실패 시 장비 파괴";
     const reqHtml=Object.entries(req).map(([grade,need])=>`<div class="requirement-row ${enhancementHave(grade)<need?"missing":""}"><img src="${grade==="transcendence"?"assets/items/transcendence_stone.png":stoneIcon(+grade)}" alt=""><span>${grade==="transcendence"?"초월석":`${GRADES[grade]} 강화의 돌`}</span><b>${enhancementHave(grade).toLocaleString()} / ${need}</b></div>`).join("");
-    dom.overlayContent.innerHTML=`<div class="detail-card"><div class="detail-hero"><div class="detail-icon"><img src="${gearIcon(g)}" alt="">${g.enh?`<i class="enh-badge">+${g.enh}</i>`:""}</div><div class="detail-copy"><h3>${gearDisplayName(g)}</h3><p class="value">${gearEffectText(g)}</p><p>${g.enh>=maxEnhancement(g)?"최대 강화":`성공 확률 ${enhChance(g)}%`}<br>${failureHint}</p></div></div><div class="requirements"><div class="section-title">보유 아이템 / 필요 아이템</div>${g.enh>=maxEnhancement(g)?`<div class="requirement-row"><img src="assets/ui/enhance.png" alt=""><span>최대 강화입니다</span><b>+${maxEnhancement(g)}</b></div>`:reqHtml}<button class="primary-button wide-action" data-do="enhance-now" ${g.enh>=maxEnhancement(g)||!ok||enhancing?"disabled":""}>${enhancing?"강화 중입니다…":"강화 시작"}</button></div></div><div class="section-title">보유 장비</div><div class="item-list">${candidates.map(item=>`<button class="item-card ${item.id===g.id?"selected":""}" data-do="enhance-select" data-id="${item.id}"><img src="${gearIcon(item)}" alt=""><span><b>${gearDisplayName(item)}</b><small>${gearEffectText(item)}</small></span></button>`).join("")}</div>`;
+    dom.overlayContent.innerHTML=`<div class="detail-card"><div class="detail-hero"><div class="detail-icon"><img src="${gearIcon(g)}" alt="">${g.enh?`<i class="enh-badge">+${g.enh}</i>`:""}</div><div class="detail-copy"><h3>${gearDisplayName(g)}</h3><p class="value">${gearEffectText(g)}</p><p>${g.enh>=maxEnhancement(g)?"최대 강화":`성공 확률 ${enhChance(g)}%`}${g.enh>=maxEnhancement(g)?"":`<br>${failureHint}`}</p></div></div><div class="requirements"><div class="section-title">보유 아이템 / 필요 아이템</div>${g.enh>=maxEnhancement(g)?`<div class="requirement-row"><img src="assets/ui/enhance.png" alt=""><span>최대 강화입니다</span><b>+${maxEnhancement(g)}</b></div>`:reqHtml}<button class="primary-button wide-action" data-do="enhance-now" ${g.enh>=maxEnhancement(g)||!ok||enhancing?"disabled":""}>${enhancing?"강화 중입니다…":"강화 시작"}</button></div></div><div class="section-title">보유 장비</div><div class="item-list">${candidates.map(item=>`<button class="item-card ${item.id===g.id?"selected":""}" data-do="enhance-select" data-id="${item.id}"><img src="${gearIcon(item)}" alt=""><span><b>${gearDisplayName(item)}</b><small>${gearEffectText(item)}</small></span></button>`).join("")}</div>`;
   }
 
   function enhanceNow() {
@@ -1266,9 +1272,10 @@
   }
 
   function renderProfile() {
+    const visibleGear=S.gear.filter(item=>item.type!=="transcendence"||transcendenceUnlocked());
     const foodSelected=Number.isInteger(selectedFoodIndex)&&foodCount(selectedFoodIndex)>0;
     let g=null;
-    if(!foodSelected){g=gearById(selectedGearId);if(!g){g=equipped("axe")||S.gear[0];selectedGearId=g?.id||null;}}
+    if(!foodSelected){g=visibleGear.find(item=>item.id===selectedGearId);if(!g){g=equipped("axe")||visibleGear[0];selectedGearId=g?.id||null;}}
     setOverlayHeader("마이페이지");
     let detail="";
     if(foodSelected) {
@@ -1280,7 +1287,7 @@
       detail=`<div class="detail-card"><div class="detail-hero"><div class="detail-icon"><img src="${gearIcon(g)}" alt="">${g.enh?`<i class="enh-badge">+${g.enh}</i>`:""}</div><div class="detail-copy"><h3>${gearDisplayName(g)}${g.special?` x${specialStackCount(g).toLocaleString()}`:""}</h3><p class="value">${gearEffectText(g)}</p><p>${g.special?specialDescription(g):isEquipped?"현재 장착 중":"보유 중"}</p></div></div><div class="requirements profile-actions"><button class="primary-button" data-do="equip" ${equipDisabled?"disabled":""}>${g.special?"장착 불가":isEquipped?"장착 중":"장착하기"}</button><button class="danger-button" data-do="discard" ${discardDisabled?"disabled":""}>${g.special||g.tier===0?"버리기 불가":"버리기"}</button></div></div>`;
     }
     const foodCards=RECIPES.map((recipe,index)=>foodCount(index)>0?`<button class="item-card ${foodSelected&&index===selectedFoodIndex?"selected":""} ${S.unseenFoodIndices.includes(index)?"unseen":""}" data-do="food-select" data-food="${index}"><img src="${foodIcon(index)}" alt=""><span><b>${recipe.name} <em class="food-stack">x${foodCount(index).toLocaleString()}</em></b><small>${S.equippedFood===index?"장착 중":"보유"}</small></span></button>`:"").join("");
-    const gearCards=S.gear.map(item=>`<button class="item-card ${!foodSelected&&item.id===g?.id?"selected":""} ${S.unseenGearIds.includes(item.id)?"unseen":""}" data-do="gear-select" data-id="${item.id}"><img src="${gearIcon(item)}" alt=""><span><b>${gearDisplayName(item)}${item.special?` <em class="food-stack">x${specialStackCount(item).toLocaleString()}</em>`:""}</b><small>${item.special?(item.type==="blessing"?"강화 시 파괴 방지":"영구 징표"):S.equipped[item.type]===item.id?"장착 중":"보유"}</small></span></button>`).join("");
+    const gearCards=visibleGear.map(item=>`<button class="item-card ${!foodSelected&&item.id===g?.id?"selected":""} ${S.unseenGearIds.includes(item.id)?"unseen":""}" data-do="gear-select" data-id="${item.id}"><img src="${gearIcon(item)}" alt=""><span><b>${gearDisplayName(item)}${item.special?` <em class="food-stack">x${specialStackCount(item).toLocaleString()}</em>`:""}</b><small>${item.special?(item.type==="blessing"?"강화 시 파괴 방지":"영구 징표"):S.equipped[item.type]===item.id?"장착 중":"보유"}</small></span></button>`).join("");
     dom.overlayContent.innerHTML=`${detail}<div class="section-title">보유 장비 ${inventoryItemCount()}/${GEAR_CAPACITY}</div><div class="gear-inventory-box"><div class="item-list">${gearCards}${foodCards}</div></div><div class="section-title">보유 재화</div>${walletHtml()}<div class="section-title">낚시 재료</div><div class="resource-wallet">${FISH.map(name=>`<div class="wallet-card"><img src="${fishIcon(name)}" alt=""><span>${name}<b>${S.fish[name].toLocaleString()}</b></span></div>`).join("")}</div>`;
   }
 

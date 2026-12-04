@@ -33,6 +33,7 @@ module.exports=async function testV131Stage12({game:g,element,localStorage,asser
   g.consumeFood(2,{simulated:true});a.equal(s.hp,600,"fish tang restores 600 HP");
   g.renderCooking();a(element("overlayContent").innerHTML.includes("어탕"));
 
+  g.replaceMeta({endingSeen:true,endingCount:1,lastEndingId:null});
   const templates=g.constants.SECRET_EXCHANGE_TEMPLATES;
   a.equal(templates.length,26);a.equal(new Set(templates.map(t=>t.id)).size,26);
   const byId=id=>templates.find(t=>t.id===id);
